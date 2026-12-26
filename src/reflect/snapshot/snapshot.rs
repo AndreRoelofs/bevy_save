@@ -1,7 +1,7 @@
 use bevy::{
     prelude::*,
     reflect::TypeRegistry,
-    scene::DynamicEntity,
+    world_serialization::DynamicEntity,
 };
 
 use crate::{
@@ -72,7 +72,7 @@ impl Snapshot {
     ///     // Build the `Snapshot`
     ///     .build();
     /// ```
-    pub fn builder(world: &World) -> BuilderRef {
+    pub fn builder(world: &World) -> BuilderRef<'_> {
         BuilderRef::new(world)
     }
 }
@@ -80,7 +80,7 @@ impl Snapshot {
 impl Snapshot {
     /// Returns a reference to the slice of entities contained in the [`Snapshot`].
     pub fn entities(&self) -> &[DynamicEntity] {
-        // SAFETY: DynamicEntity and bevy::scene::DynamicEntity are equivalent
+        // SAFETY: DynamicEntity and bevy::world_serialization::DynamicEntity are equivalent
         unsafe { &*(std::ptr::from_ref(self.entities.as_slice()) as *const _) }
     }
 
@@ -112,7 +112,7 @@ impl Snapshot {
     /// # app.add_plugins(MinimalPlugins);
     /// # app.add_plugins(SavePlugins);
     /// # let world = app.world_mut();
-    /// # let parent = Entity::from_raw(0);
+    /// # let parent = Entity::from_raw_u32(0).unwrap();
     /// let snapshot = Snapshot::from_world(world);
     ///
     /// snapshot

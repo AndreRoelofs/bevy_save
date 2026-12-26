@@ -12,6 +12,7 @@ use bevy::reflect::{
 ///
 /// This helps ensure that the original type and type data is retained,
 /// and only returning a dynamic type if all other methods fail.
+#[expect(clippy::missing_panics_doc)]
 pub fn clone_reflect_value(
     value: &dyn PartialReflect,
     registry: &TypeRegistry,
@@ -23,7 +24,14 @@ pub fn clone_reflect_value(
                 .and_then(|i| registry.get(i.type_id()))
                 .and_then(|r| r.data::<ReflectFromReflect>())
                 .and_then(|fr| fr.from_reflect(value))
-                .map_or_else(|| value.to_dynamic(), PartialReflect::into_partial_reflect)
+                .map_or_else(
+                    || {
+                        value
+                            .to_dynamic()
+                            .expect("Failed to clone reflected value")
+                    },
+                    PartialReflect::into_partial_reflect,
+                )
         },
         PartialReflect::into_partial_reflect,
     )

@@ -51,7 +51,6 @@ define_label!(
         note = "consider annotating `{Self}` with `#[derive(FlowLabel)]`"
     )]
     FlowLabel,
-    FLOW_LABEL_INTERNER
 );
 
 /// A shorthand for `Interned<dyn FlowLabel>`.

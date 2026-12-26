@@ -17,9 +17,9 @@ pub enum Error {
     Flow(#[from] crate::flows::FlowError),
 
     #[cfg(feature = "reflect")]
-    /// Scene spawning error.
-    #[error("scene spawn error: {0}")]
-    SceneSpawnError(#[from] bevy::scene::SceneSpawnError),
+    /// World instance spawning error.
+    #[error("world instance spawn error: {0}")]
+    WorldInstanceSpawnError(#[from] bevy::world_serialization::WorldInstanceSpawnError),
 
     /// IO / Filesystem error.
     #[error("io error: {0}")]

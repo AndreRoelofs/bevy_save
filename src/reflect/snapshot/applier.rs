@@ -10,6 +10,7 @@ use bevy::{
         query::QueryFilter,
         reflect::ReflectMapEntities,
         relationship::RelationshipHookMode,
+        resource::IsResource,
         system::EntityCommands,
         world::{
             CommandQueue,
@@ -19,7 +20,7 @@ use bevy::{
     platform::collections::HashMap,
     prelude::*,
     reflect::TypeRegistry,
-    scene::SceneSpawnError,
+    world_serialization::WorldInstanceSpawnError,
 };
 
 use crate::{
@@ -160,7 +161,11 @@ impl<'i> ApplierRef<'_, 'i> {
     #[must_use]
     pub fn despawn<F: QueryFilter + 'static>(mut self) -> Self {
         self.input.despawns.push(|w| {
-            for entity in w.query_filtered::<Entity, F>().iter(w).collect::<Vec<_>>() {
+            for entity in w
+                .query_filtered::<Entity, (F, Without<IsResource>)>()
+                .iter(w)
+                .collect::<Vec<_>>()
+            {
                 w.despawn(entity);
             }
         });
@@ -276,13 +281,13 @@ impl ApplierRef<'_, '_> {
             // Apply/ add each component to the given entity.
             for component in &scene_entity.components {
                 let type_info = component.get_represented_type_info().ok_or_else(|| {
-                    SceneSpawnError::NoRepresentedType {
+                    WorldInstanceSpawnError::NoRepresentedType {
                         type_path: component.reflect_type_path().to_string(),
                     }
                 })?;
                 let type_id = type_info.type_id();
                 let registration = registry.get(type_id).ok_or_else(|| {
-                    SceneSpawnError::UnregisteredButReflectedType {
+                    WorldInstanceSpawnError::UnregisteredButReflectedType {
                         type_path: type_info.type_path().to_string(),
                     }
                 })?;
@@ -312,7 +317,7 @@ impl ApplierRef<'_, '_> {
                 }
 
                 let reflect = registration.data::<ReflectComponent>().ok_or_else(|| {
-                    SceneSpawnError::UnregisteredComponent {
+                    WorldInstanceSpawnError::UnregisteredComponent {
                         type_path: type_info.type_path().to_string(),
                     }
                 })?;
@@ -322,7 +327,10 @@ impl ApplierRef<'_, '_> {
                     // SAFETY: we registered the component above. the info exists
                     let component_info =
                         unsafe { self.world.components().get_info_unchecked(component_id) };
-                    if *component_info.clone_behavior() == ComponentCloneBehavior::Ignore {
+                    if matches!(
+                        component_info.clone_behavior(),
+                        ComponentCloneBehavior::Ignore
+                    ) {
                         continue;
                     }
                 }
@@ -367,12 +375,12 @@ impl ApplierRef<'_, '_> {
         // mapping.
         for resource in self.input.snapshot.resources() {
             let type_info = resource.get_represented_type_info().ok_or_else(|| {
-                SceneSpawnError::NoRepresentedType {
+                WorldInstanceSpawnError::NoRepresentedType {
                     type_path: resource.reflect_type_path().to_string(),
                 }
             })?;
             let registration = registry.get(type_info.type_id()).ok_or_else(|| {
-                SceneSpawnError::UnregisteredButReflectedType {
+                WorldInstanceSpawnError::UnregisteredButReflectedType {
                     type_path: type_info.type_path().to_string(),
                 }
             })?;
@@ -383,11 +391,12 @@ impl ApplierRef<'_, '_> {
                 continue;
             }
 
-            let reflect = registration.data::<ReflectResource>().ok_or_else(|| {
-                SceneSpawnError::UnregisteredResource {
+            let reflect = registration
+                .data::<ReflectResource>()
+                .and_then(|_| registration.data::<ReflectComponent>())
+                .ok_or_else(|| WorldInstanceSpawnError::UnregisteredResource {
                     type_path: type_info.type_path().to_string(),
-                }
-            })?;
+                })?;
 
             let mut cloned = None;
 
@@ -407,9 +416,34 @@ impl ApplierRef<'_, '_> {
                 })
                 .unwrap_or(&**resource);
 
+            let component_id = reflect.register_component(self.world);
+            let entity = self
+                .world
+                .resource_entities()
+                .get(component_id)
+                .unwrap_or_else(|| self.world.spawn_empty().id());
+
             // If the world already contains an instance of the given resource
             // just apply the (possibly) new value, otherwise insert the resource
-            reflect.apply_or_insert(self.world, resource, registry);
+            if registration.contains::<ReflectMapEntities>() {
+                reflect.apply_or_insert_mapped(
+                    &mut self.world.entity_mut(entity),
+                    resource,
+                    registry,
+                    &mut (),
+                    RelationshipHookMode::Run,
+                );
+            } else {
+                SceneEntityMapper::world_scope(entity_map, self.world, |world, mapper| {
+                    reflect.apply_or_insert_mapped(
+                        &mut world.entity_mut(entity),
+                        resource,
+                        registry,
+                        mapper,
+                        RelationshipHookMode::Run,
+                    );
+                });
+            }
         }
 
         // Prefab hooks

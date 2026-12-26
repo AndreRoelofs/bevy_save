@@ -2,18 +2,21 @@
 //! Modified to demonstrate integration of `bevy_save`.
 
 use bevy::{
-    ecs::system::{
-        SystemParam,
-        SystemState,
+    ecs::{
+        resource::IsResource,
+        system::{
+            SystemParam,
+            SystemState,
+        },
     },
-    math::bounding::{
+    platform::time::Instant,
+    prelude::*,
+    shape::{
         Aabb2d,
         BoundingCircle,
         BoundingVolume,
         IntersectsVolume,
     },
-    platform::time::Instant,
-    prelude::*,
 };
 use bevy_inspector_egui::{
     bevy_egui::EguiPlugin,
@@ -74,7 +77,7 @@ fn main() {
         }))
         .insert_resource(Score(0))
         .insert_resource(ClearColor(BACKGROUND_COLOR))
-        .add_event::<CollisionEvent>()
+        .add_message::<CollisionEvent>()
         .add_systems(Startup, setup)
         // Add our gameplay simulation systems to the fixed timestep schedule
         .add_systems(
@@ -135,7 +138,7 @@ struct Velocity(Vec2);
 #[reflect(Component)]
 struct Collider;
 
-#[derive(Event, Default)]
+#[derive(Message, Default)]
 struct CollisionEvent;
 
 #[derive(Component, Default, Reflect)]
@@ -354,7 +357,7 @@ fn setup(mut commands: Commands, asset_server: Res<AssetServer>) {
         .spawn((
             Text::new("Score: "),
             TextFont {
-                font_size: SCOREBOARD_FONT_SIZE,
+                font_size: SCOREBOARD_FONT_SIZE.into(),
                 ..default()
             },
             TextColor(TEXT_COLOR),
@@ -369,7 +372,7 @@ fn setup(mut commands: Commands, asset_server: Res<AssetServer>) {
         .with_child((
             TextSpan::default(),
             TextFont {
-                font_size: SCOREBOARD_FONT_SIZE,
+                font_size: SCOREBOARD_FONT_SIZE.into(),
                 ..default()
             },
             TextColor(SCORE_COLOR),
@@ -468,7 +471,7 @@ fn check_for_collisions(
     mut score: ResMut<Score>,
     ball_query: Single<(&mut Velocity, &Transform), With<Ball>>,
     collider_query: Query<(Entity, &Transform, Option<&Brick>), With<Collider>>,
-    mut collision_events: EventWriter<CollisionEvent>,
+    mut collision_events: MessageWriter<CollisionEvent>,
 ) {
     let (mut ball_velocity, ball_transform) = ball_query.into_inner();
 
@@ -519,7 +522,7 @@ fn check_for_collisions(
 
 fn play_collision_sound(
     mut commands: Commands,
-    mut collision_events: EventReader<CollisionEvent>,
+    mut collision_events: MessageReader<CollisionEvent>,
     sound: Res<CollisionSound>,
 ) {
     // Play a sound once per frame if a collision occurred.
@@ -578,8 +581,8 @@ fn setup_help(mut commands: Commands, asset_server: Res<AssetServer>) {
             "Enter - Save | Backspace - Load\nSpace - Checkpoint | A - Rollback | D - Rollforward",
         ),
         TextFont {
-            font: asset_server.load("fonts/FiraMono-Medium.ttf"),
-            font_size: HELP_FONT_SIZE,
+            font: asset_server.load("fonts/FiraMono-Medium.ttf").into(),
+            font_size: HELP_FONT_SIZE.into(),
             ..default()
         },
         TextColor(TEXT_COLOR),
@@ -599,8 +602,8 @@ fn setup_entity_count(mut commands: Commands, asset_server: Res<AssetServer>) {
     commands.spawn((
         Text::new(""),
         TextFont {
-            font: asset_server.load("fonts/FiraMono-Medium.ttf"),
-            font_size: HELP_FONT_SIZE,
+            font: asset_server.load("fonts/FiraMono-Medium.ttf").into(),
+            font_size: HELP_FONT_SIZE.into(),
             ..default()
         },
         TextColor(TEXT_COLOR),
@@ -614,7 +617,10 @@ fn setup_entity_count(mut commands: Commands, asset_server: Res<AssetServer>) {
     ));
 }
 
-fn update_entity_count(entities: Query<Entity>, mut counters: Query<&mut Text, With<EntityCount>>) {
+fn update_entity_count(
+    entities: Query<Entity, Without<IsResource>>,
+    mut counters: Query<&mut Text, With<EntityCount>>,
+) {
     let mut text = counters.single_mut().unwrap();
     text.0 = format!("Entities: {:?}", entities.iter().len());
 }
@@ -656,8 +662,11 @@ impl Toaster<'_, '_> {
         self.commands.spawn((
             Text::new(text),
             TextFont {
-                font: self.asset_server.load("fonts/FiraMono-Medium.ttf"),
-                font_size: TOAST_FONT_SIZE,
+                font: self
+                    .asset_server
+                    .load("fonts/FiraMono-Medium.ttf")
+                    .into(),
+                font_size: TOAST_FONT_SIZE.into(),
                 ..default()
             },
             TextColor(TOAST_TEXT_COLOR),
@@ -737,7 +746,7 @@ fn handle_save_input(world: &mut World) {
 
     if let Some(text) = text {
         let mut state: SystemState<Toaster> = SystemState::new(world);
-        let mut toaster = state.get_mut(world);
+        let mut toaster = state.get_mut(world).expect("Failed to get toaster");
 
         info!(text);
         toaster.show(text);

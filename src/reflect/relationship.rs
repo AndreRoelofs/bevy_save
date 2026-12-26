@@ -7,7 +7,7 @@ use bevy::{
         Relationship,
         RelationshipTarget,
     },
-    reflect::FromType,
+    reflect::CreateTypeData,
 };
 
 /// [`TypeData`](bevy::reflect::TypeData) for [`Relationship`] components
@@ -23,8 +23,8 @@ impl ReflectRelationship {
     }
 }
 
-impl<R: Relationship> FromType<R> for ReflectRelationship {
-    fn from_type() -> Self {
+impl<R: Relationship> CreateTypeData<R> for ReflectRelationship {
+    fn create_type_data(_input: ()) -> Self {
         Self {
             target: TypeId::of::<R::RelationshipTarget>(),
         }
@@ -44,8 +44,8 @@ impl ReflectRelationshipTarget {
     }
 }
 
-impl<R: RelationshipTarget> FromType<R> for ReflectRelationshipTarget {
-    fn from_type() -> Self {
+impl<R: RelationshipTarget> CreateTypeData<R> for ReflectRelationshipTarget {
+    fn create_type_data(_input: ()) -> Self {
         Self {
             relationship: TypeId::of::<R::Relationship>(),
         }

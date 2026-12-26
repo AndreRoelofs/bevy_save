@@ -7,13 +7,17 @@ use std::{
 };
 
 use bevy::{
-    ecs::component::{
-        ComponentId,
-        ComponentInfo,
+    ecs::{
+        component::{
+            ComponentId,
+            ComponentInfo,
+        },
+        entity_disabling::DefaultQueryFilters,
+        resource::IsResource,
     },
     prelude::*,
     reflect::TypeRegistry,
-    scene::DynamicEntity,
+    world_serialization::DynamicEntity,
 };
 
 use crate::{
@@ -21,11 +25,32 @@ use crate::{
     prelude::*,
 };
 
+type EntityKey = (u32, u32);
+
+fn entity_key(entity: Entity) -> EntityKey {
+    (entity.generation().to_bits(), entity.index_u32())
+}
+
+fn iter_entities(world: &World) -> impl Iterator<Item = EntityRef<'_>> {
+    world
+        .iter_entities()
+        .filter(|entity| !entity.contains::<IsResource>())
+}
+
+fn iter_resources(world: &World) -> impl Iterator<Item = (&ComponentInfo, TypeId)> {
+    world
+        .resource_entities()
+        .iter()
+        .filter_map(|(id, _)| world.components().get_info(id))
+        .filter_map(|info| info.type_id().map(|id| (info, id)))
+        .filter(|(_, id)| *id != TypeId::of::<DefaultQueryFilters>())
+}
+
 /// A snapshot builder that can extract entities and resources from a [`World`].
 pub struct Builder {
-    entities: BTreeMap<Entity, DynamicEntity>,
+    entities: BTreeMap<EntityKey, DynamicEntity>,
     resources: BTreeMap<ComponentId, Box<dyn PartialReflect>>,
-    filter: SceneFilter,
+    filter: WorldFilter,
     #[cfg(feature = "checkpoints")]
     is_checkpoint: bool,
 }
@@ -38,7 +63,7 @@ impl Builder {
         Self {
             entities: BTreeMap::new(),
             resources: BTreeMap::new(),
-            filter: SceneFilter::default(),
+            filter: WorldFilter::default(),
             #[cfg(feature = "checkpoints")]
             is_checkpoint: false,
         }
@@ -188,11 +213,11 @@ impl<'a> BuilderRef<'a> {
 }
 
 impl BuilderRef<'_> {
-    /// Specify a custom [`SceneFilter`] to be used with this builder.
+    /// Specify a custom [`WorldFilter`] to be used with this builder.
     ///
     /// This filter is applied to both components and resources.
     #[must_use]
-    pub fn filter(mut self, filter: SceneFilter) -> Self {
+    pub fn filter(mut self, filter: WorldFilter) -> Self {
         self.input.filter = filter;
         self
     }
@@ -251,7 +276,7 @@ impl BuilderRef<'_> {
     /// This is useful for resetting the filter so that types may be selectively [denied](Self::deny).
     #[must_use]
     pub fn allow_all(mut self) -> Self {
-        self.input.filter = SceneFilter::allow_all();
+        self.input.filter = WorldFilter::allow_all();
         self
     }
 
@@ -260,7 +285,7 @@ impl BuilderRef<'_> {
     /// This is useful for resetting the filter so that types may be selectively [allowed](Self::allow).
     #[must_use]
     pub fn deny_all(mut self) -> Self {
-        self.input.filter = SceneFilter::deny_all();
+        self.input.filter = WorldFilter::deny_all();
         self
     }
 }
@@ -288,14 +313,17 @@ impl BuilderRef<'_> {
             .or(app_registry.as_deref())
             .expect("Must set `type_registry` or insert `AppTypeRegistry` resource to extract.");
 
-        for entity in entities.filter_map(|e| self.world.get_entity(e).ok()) {
+        for entity in entities
+            .filter_map(|e| self.world.get_entity(e).ok())
+            .filter(|e| !e.contains::<IsResource>())
+        {
             let id = entity.id();
             let mut entry = DynamicEntity {
                 entity: id,
                 components: Vec::new(),
             };
 
-            for component in entity.archetype().components() {
+            for component in entity.archetype().iter_components() {
                 let ty = self
                     .world
                     .components()
@@ -319,7 +347,7 @@ impl BuilderRef<'_> {
                 }
             }
 
-            self.input.entities.insert(id, entry);
+            self.input.entities.insert(entity_key(id), entry);
         }
 
         self
@@ -329,14 +357,14 @@ impl BuilderRef<'_> {
     #[must_use]
     pub fn extract_entities_matching(self, filter: impl Fn(&EntityRef) -> bool) -> Self {
         // TODO: We should be using Query and caching the lookup
-        let entities = self.world.iter_entities().filter(filter).map(|e| e.id());
+        let entities = iter_entities(self.world).filter(filter).map(|e| e.id());
         self.extract_entities(entities)
     }
 
     /// Extract all entities from the builder’s [`World`].
     #[must_use]
     pub fn extract_all_entities(self) -> Self {
-        let entites = self.world.iter_entities().map(|e| e.id());
+        let entites = iter_entities(self.world).map(|e| e.id());
         self.extract_entities(entites)
     }
 
@@ -348,15 +376,17 @@ impl BuilderRef<'_> {
         mut self,
         func: impl Fn(&EntityRef) -> Option<Vec<Box<dyn PartialReflect>>>,
     ) -> Self {
-        for entity in self.world.iter_entities() {
+        for entity in iter_entities(self.world) {
             let Some(components) = func(&entity) else {
                 continue;
             };
 
-            self.input.entities.insert(entity.id(), DynamicEntity {
-                entity: entity.id(),
-                components,
-            });
+            self.input
+                .entities
+                .insert(entity_key(entity.id()), DynamicEntity {
+                    entity: entity.id(),
+                    components,
+                });
         }
 
         self
@@ -368,7 +398,7 @@ impl BuilderRef<'_> {
     where
         P: Prefab + PartialReflect,
     {
-        for entity in self.world.iter_entities() {
+        for entity in iter_entities(self.world) {
             if !entity.contains::<P::Marker>() {
                 continue;
             }
@@ -377,10 +407,12 @@ impl BuilderRef<'_> {
                 continue;
             };
 
-            self.input.entities.insert(entity.id(), DynamicEntity {
-                entity: entity.id(),
-                components: vec![Box::new(prefab).into_partial_reflect()],
-            });
+            self.input
+                .entities
+                .insert(entity_key(entity.id()), DynamicEntity {
+                    entity: entity.id(),
+                    components: vec![Box::new(prefab).into_partial_reflect()],
+                });
         }
 
         self
@@ -395,15 +427,7 @@ impl BuilderRef<'_> {
     /// Extract a single resource from the builder's [`World`].
     #[must_use]
     pub fn extract_resource<T: Resource>(self) -> Self {
-        let type_id = self
-            .world
-            .components()
-            .resource_id::<T>()
-            .and_then(|i| self.world.components().get_info(i))
-            .and_then(|i| i.type_id())
-            .into_iter();
-
-        self.extract_resources_by_type_id(type_id)
+        self.extract_resources_by_type_id(std::iter::once(TypeId::of::<T>()))
     }
 
     /// Extract a single resource with the given type path from the builder's [`World`].
@@ -460,15 +484,17 @@ impl BuilderRef<'_> {
         #[cfg(feature = "checkpoints")]
         let tys = tys.filter(|ty| !ty.contains::<ReflectIgnoreCheckpoint>());
 
-        tys.filter_map(|ty| {
-            Some((
-                self.world.components().get_resource_id(ty.type_id())?,
-                clone_reflect_value(
-                    ty.data::<ReflectResource>()?.reflect(self.world).ok()?,
-                    registry,
-                ),
-            ))
-        })
+        tys.filter(|ty| ty.contains::<ReflectResource>())
+            .filter_map(|ty| {
+                let id = self.world.components().get_id(ty.type_id())?;
+                let entity = self.world.resource_entities().get(id)?;
+                let entity = self.world.get_entity(entity).ok()?;
+
+                Some((
+                    id,
+                    clone_reflect_value(ty.data::<ReflectComponent>()?.reflect(entity)?, registry),
+                ))
+            })
         .for_each(|(i, r)| {
             self.input.resources.insert(i, r);
         });
@@ -479,15 +505,8 @@ impl BuilderRef<'_> {
     /// Extract the resources matching the given filter from the builder’s [`World`].
     #[must_use]
     pub fn extract_resources_matching(self, filter: impl Fn(&ComponentInfo) -> bool) -> Self {
-        let resources = self
-            .world
-            .storages()
-            .resources
-            .iter()
-            .map(|(id, _)| id)
-            .filter_map(move |id| self.world.components().get_info(id))
-            .filter_map(|i| i.type_id().map(|id| (i, id)))
-            .filter(|&(i, _)| filter(i))
+        let resources = iter_resources(self.world)
+            .filter(|&(info, _)| filter(info))
             .map(|(_, id)| id);
 
         self.extract_resources_by_type_id(resources)
@@ -496,14 +515,7 @@ impl BuilderRef<'_> {
     /// Extract all resources from the builder's [`World`].
     #[must_use]
     pub fn extract_all_resources(self) -> Self {
-        let resources = self
-            .world
-            .storages()
-            .resources
-            .iter()
-            .map(|(id, _)| id)
-            .filter_map(move |id| self.world.components().get_info(id))
-            .filter_map(|info| info.type_id());
+        let resources = iter_resources(self.world).map(|(_, id)| id);
 
         self.extract_resources_by_type_id(resources)
     }

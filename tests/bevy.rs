@@ -173,10 +173,10 @@ fn build_registry_app() -> App {
             .disable::<WindowPlugin>()
             .disable::<LogPlugin>()
             .set(RenderPlugin {
-                render_creation: RenderCreation::Automatic(WgpuSettings {
+                render_creation: RenderCreation::Automatic(Box::new(WgpuSettings {
                     backends: None,
                     ..default()
-                }),
+                })),
                 ..default()
             }),
     );

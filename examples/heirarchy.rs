@@ -1,4 +1,7 @@
-use bevy::prelude::*;
+use bevy::{
+    ecs::resource::IsResource,
+    prelude::*,
+};
 use bevy_inspector_egui::{
     bevy_egui::EguiPlugin,
     quick::WorldInspectorPlugin,
@@ -66,9 +69,12 @@ fn interact(world: &mut World) {
         world.load(&HeirarchyPipeline).expect("Failed to load");
     } else if keys.just_pressed(KeyCode::KeyE) {
         info!("Info");
-        for entity in world.iter_entities() {
+        for entity in world
+            .iter_entities()
+            .filter(|e| !e.contains::<IsResource>())
+        {
             info!("Entity: {:?}", entity.id());
-            for component_id in entity.archetype().components() {
+            for component_id in entity.archetype().iter_components() {
                 if let Some(component) = world.components().get_info(component_id) {
                     info!("  {:?}: {:?}", entity.id(), component.name());
                 }

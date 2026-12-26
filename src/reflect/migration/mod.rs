@@ -10,8 +10,8 @@ use std::{
 };
 
 use bevy::reflect::{
+    CreateTypeData,
     FromReflect,
-    FromType,
     GetTypeRegistration,
     PartialReflect,
     Reflect,
@@ -96,7 +96,7 @@ impl<In> Migrator<In> {
             version.into_version().expect("Invalid version string"),
             MigrationStep {
                 registration: Out::get_type_registration(),
-                from_reflect: FromType::<Out>::from_type(),
+                from_reflect: CreateTypeData::<Out>::create_type_data(()),
                 transform: transform.unwrap_or_else(|| {
                     Box::new(move |r| Out::from_reflect(r).map(|r| Box::new(r).into_reflect()))
                 }),
@@ -175,8 +175,8 @@ impl ReflectMigrate {
     }
 }
 
-impl<T: Migrate> FromType<T> for ReflectMigrate {
-    fn from_type() -> Self {
+impl<T: Migrate> CreateTypeData<T> for ReflectMigrate {
+    fn create_type_data(_input: ()) -> Self {
         static CELL: OnceLock<MigratorData> = OnceLock::new();
 
         ReflectMigrate {

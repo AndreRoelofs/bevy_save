@@ -54,8 +54,8 @@ pub use self::{
 #[derive(Clone)]
 pub struct ReflectIgnore;
 
-impl<T> bevy::reflect::FromType<T> for ReflectIgnore {
-    fn from_type() -> Self {
+impl<T> bevy::reflect::CreateTypeData<T> for ReflectIgnore {
+    fn create_type_data(_input: ()) -> Self {
         Self
     }
 }

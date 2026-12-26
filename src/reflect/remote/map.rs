@@ -85,19 +85,19 @@ impl std::ops::DerefMut for EntityMap {
     }
 }
 
-impl From<Vec<bevy::scene::DynamicEntity>> for EntityMap {
-    fn from(value: Vec<bevy::scene::DynamicEntity>) -> Self {
+impl From<Vec<bevy::world_serialization::DynamicEntity>> for EntityMap {
+    fn from(value: Vec<bevy::world_serialization::DynamicEntity>) -> Self {
         EntityMap(
-            // SAFETY: DynamicEntity and bevy::scene::DynamicEntity are equivalent
+            // SAFETY: DynamicEntity and bevy::world_serialization::DynamicEntity are equivalent
             unsafe {
-                std::mem::transmute::<Vec<bevy::scene::DynamicEntity>, Vec<DynamicEntity>>(value)
+                std::mem::transmute::<Vec<bevy::world_serialization::DynamicEntity>, Vec<DynamicEntity>>(value)
             },
         )
     }
 }
 
-impl FromIterator<bevy::scene::DynamicEntity> for EntityMap {
-    fn from_iter<T: IntoIterator<Item = bevy::scene::DynamicEntity>>(iter: T) -> Self {
+impl FromIterator<bevy::world_serialization::DynamicEntity> for EntityMap {
+    fn from_iter<T: IntoIterator<Item = bevy::world_serialization::DynamicEntity>>(iter: T) -> Self {
         Self(iter.into_iter().map(|r| r.into()).collect())
     }
 }
@@ -198,7 +198,7 @@ mod test {
 
     #[test]
     fn assert_entity_map_matches() {
-        let a: Vec<bevy::scene::DynamicEntity> = Vec::new();
+        let a: Vec<bevy::world_serialization::DynamicEntity> = Vec::new();
         let b: EntityMap = Vec::new().into();
 
         assert_eq!(std::mem::size_of_val(&a), std::mem::size_of_val(&b));

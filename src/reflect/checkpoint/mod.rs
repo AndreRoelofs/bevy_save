@@ -4,7 +4,7 @@
 mod ext;
 mod state;
 
-use bevy::reflect::FromType;
+use bevy::reflect::CreateTypeData;
 
 pub use self::{
     ext::WorldCheckpointExt,
@@ -15,8 +15,8 @@ pub use self::{
 #[derive(Clone)]
 pub struct ReflectIgnoreCheckpoint;
 
-impl<T> FromType<T> for ReflectIgnoreCheckpoint {
-    fn from_type() -> Self {
+impl<T> CreateTypeData<T> for ReflectIgnoreCheckpoint {
+    fn create_type_data(_input: ()) -> Self {
         Self
     }
 }

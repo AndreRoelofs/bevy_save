@@ -1,6 +1,6 @@
 use bevy::reflect::{
+    CreateTypeData,
     FromReflect,
-    FromType,
     GetTypeRegistration,
     OpaqueInfo,
     PartialReflect,
@@ -149,11 +149,11 @@ impl PartialReflect for DynamicValue {
         self.0.try_apply(value)
     }
 
-    fn reflect_ref(&self) -> bevy::reflect::ReflectRef {
+    fn reflect_ref(&self) -> bevy::reflect::ReflectRef<'_> {
         self.0.reflect_ref()
     }
 
-    fn reflect_mut(&mut self) -> bevy::reflect::ReflectMut {
+    fn reflect_mut(&mut self) -> bevy::reflect::ReflectMut<'_> {
         self.0.reflect_mut()
     }
 
@@ -169,12 +169,7 @@ impl PartialReflect for DynamicValue {
         self.0.reflect_kind()
     }
 
-    fn clone_value(&self) -> Box<dyn PartialReflect> {
-        #[expect(deprecated)]
-        self.0.clone_value()
-    }
-
-    fn to_dynamic(&self) -> Box<dyn PartialReflect> {
+    fn to_dynamic(&self) -> Result<Box<dyn PartialReflect>, bevy::reflect::ReflectCloneError> {
         self.0.to_dynamic()
     }
 
@@ -188,6 +183,10 @@ impl PartialReflect for DynamicValue {
 
     fn reflect_partial_eq(&self, value: &dyn PartialReflect) -> Option<bool> {
         self.0.reflect_partial_eq(value)
+    }
+
+    fn reflect_partial_cmp(&self, value: &dyn PartialReflect) -> Option<std::cmp::Ordering> {
+        self.0.reflect_partial_cmp(value)
     }
 
     fn debug(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
@@ -249,17 +248,19 @@ impl Typed for DynamicValue {
 impl GetTypeRegistration for DynamicValue {
     fn get_type_registration() -> bevy::reflect::TypeRegistration {
         let mut registration = TypeRegistration::of::<Self>();
-        registration.insert::<ReflectFromPtr>(FromType::<Self>::from_type());
-        registration.insert::<ReflectFromReflect>(FromType::<Self>::from_type());
+        registration.insert::<ReflectFromPtr>(CreateTypeData::<Self>::create_type_data(()));
+        registration.insert::<ReflectFromReflect>(CreateTypeData::<Self>::create_type_data(()));
         registration
     }
 }
 
 impl FromReflect for DynamicValue {
     fn from_reflect(reflect: &dyn PartialReflect) -> Option<Self> {
-        Some(Self(reflect.reflect_clone().map_or_else(
-            |_| reflect.to_dynamic(),
-            PartialReflect::into_partial_reflect,
-        )))
+        reflect
+            .reflect_clone()
+            .map(PartialReflect::into_partial_reflect)
+            .or_else(|_| reflect.to_dynamic())
+            .ok()
+            .map(Self)
     }
 }

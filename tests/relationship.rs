@@ -140,7 +140,7 @@ fn dump_entities(world: &World) {
             world
                 .inspect_entity(entity.id())
                 .expect("Invalid entity")
-                .map(|i| i.name())
+                .map(|(_, i)| i.name())
                 .collect::<Vec<_>>()
         );
     }

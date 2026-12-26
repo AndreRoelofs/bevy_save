@@ -20,44 +20,44 @@ pub struct DynamicEntity {
     pub components: ReflectMap,
 }
 
-impl From<bevy::scene::DynamicEntity> for DynamicEntity {
-    fn from(value: bevy::scene::DynamicEntity) -> Self {
-        // SAFETY: DynamicEntity and bevy::scene::DynamicEntity are equivalent
+impl From<bevy::world_serialization::DynamicEntity> for DynamicEntity {
+    fn from(value: bevy::world_serialization::DynamicEntity) -> Self {
+        // SAFETY: DynamicEntity and bevy::world_serialization::DynamicEntity are equivalent
         unsafe { std::mem::transmute(value) }
     }
 }
 
-impl From<DynamicEntity> for bevy::scene::DynamicEntity {
+impl From<DynamicEntity> for bevy::world_serialization::DynamicEntity {
     fn from(value: DynamicEntity) -> Self {
-        // SAFETY: DynamicEntity and bevy::scene::DynamicEntity are equivalent
+        // SAFETY: DynamicEntity and bevy::world_serialization::DynamicEntity are equivalent
         unsafe { std::mem::transmute(value) }
     }
 }
 
-impl From<&bevy::scene::DynamicEntity> for &DynamicEntity {
-    fn from(value: &bevy::scene::DynamicEntity) -> Self {
-        // SAFETY: DynamicEntity and bevy::scene::DynamicEntity are equivalent
+impl From<&bevy::world_serialization::DynamicEntity> for &DynamicEntity {
+    fn from(value: &bevy::world_serialization::DynamicEntity) -> Self {
+        // SAFETY: DynamicEntity and bevy::world_serialization::DynamicEntity are equivalent
         unsafe { &*std::ptr::from_ref(value).cast() }
     }
 }
 
-impl From<&DynamicEntity> for &bevy::scene::DynamicEntity {
+impl From<&DynamicEntity> for &bevy::world_serialization::DynamicEntity {
     fn from(value: &DynamicEntity) -> Self {
-        // SAFETY: DynamicEntity and bevy::scene::DynamicEntity are equivalent
+        // SAFETY: DynamicEntity and bevy::world_serialization::DynamicEntity are equivalent
         unsafe { &*std::ptr::from_ref(value).cast() }
     }
 }
 
-impl From<&mut bevy::scene::DynamicEntity> for &mut DynamicEntity {
-    fn from(value: &mut bevy::scene::DynamicEntity) -> Self {
-        // SAFETY: DynamicEntity and bevy::scene::DynamicEntity are equivalent
+impl From<&mut bevy::world_serialization::DynamicEntity> for &mut DynamicEntity {
+    fn from(value: &mut bevy::world_serialization::DynamicEntity) -> Self {
+        // SAFETY: DynamicEntity and bevy::world_serialization::DynamicEntity are equivalent
         unsafe { &mut *std::ptr::from_mut(value).cast() }
     }
 }
 
-impl From<&mut DynamicEntity> for &mut bevy::scene::DynamicEntity {
+impl From<&mut DynamicEntity> for &mut bevy::world_serialization::DynamicEntity {
     fn from(value: &mut DynamicEntity) -> Self {
-        // SAFETY: DynamicEntity and bevy::scene::DynamicEntity are equivalent
+        // SAFETY: DynamicEntity and bevy::world_serialization::DynamicEntity are equivalent
         unsafe { &mut *std::ptr::from_mut(value).cast() }
     }
 }
@@ -68,7 +68,7 @@ mod test {
 
     #[test]
     fn assert_dynamic_entity_matches() {
-        let a = bevy::scene::DynamicEntity {
+        let a = bevy::world_serialization::DynamicEntity {
             entity: Entity::PLACEHOLDER,
             components: Vec::new(),
         };

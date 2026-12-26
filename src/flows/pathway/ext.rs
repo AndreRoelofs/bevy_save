@@ -106,10 +106,12 @@ impl WorldPathwayExt for World {
             .and_then(|mut r| r.take_flow(label))
         {
             flow.initialize(self);
-            out = flow.run(builder, self);
+            let result = flow.run(builder, self);
 
             self.resource_mut::<Flows<Builder<P>>>()
                 .insert_flow(label, flow);
+
+            out = result.unwrap_or_else(|e| panic!("Failed to run capture flow: {e}"));
         } else {
             // No flows registered, return the input as-is
             out = builder;
@@ -146,10 +148,12 @@ impl WorldPathwayExt for World {
             .and_then(|mut r| r.take_flow(label))
         {
             flow.initialize(self);
-            out = flow.run(seed, self);
+            let result = flow.run(seed, self);
 
             self.resource_mut::<Flows<Builder<P>>>()
                 .insert_flow(label, flow);
+
+            out = result.map_err(Error::custom)?;
         } else {
             // No flows registered, return the input as-is
             out = seed;

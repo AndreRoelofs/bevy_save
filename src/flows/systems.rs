@@ -1,23 +1,24 @@
 #![expect(unexpected_cfgs)]
 
-use std::borrow::Cow;
-
 use bevy::{
     ecs::{
-        archetype::ArchetypeComponentId,
-        component::{
-            ComponentId,
+        change_detection::{
+            CheckChangeTicks,
             Tick,
         },
-        query::Access,
         schedule::InternedSystemSet,
-        system::SystemParamValidationError,
+        system::{
+            RunSystemError,
+            SystemAccess,
+            SystemStateFlags,
+        },
         world::{
             DeferredWorld,
             unsafe_world_cell::UnsafeWorldCell,
         },
     },
     prelude::*,
+    utils::prelude::DebugName,
 };
 use variadics_please::all_tuples;
 
@@ -27,20 +28,16 @@ use crate::prelude::*;
 /// system to system, modified by each one.
 pub struct Flow<F> {
     systems: Vec<FlowSystem<F>>,
-    components: Access<ComponentId>,
-    archetypes: Access<ArchetypeComponentId>,
-    initialized: bool,
-    name: Cow<'static, str>,
+    readonly: Option<bool>,
+    name: DebugName,
 }
 
 impl<F> Default for Flow<F> {
     fn default() -> Self {
         Self {
             systems: Vec::new(),
-            components: Access::new(),
-            archetypes: Access::new(),
-            initialized: false,
-            name: "Flow[]".into(),
+            readonly: None,
+            name: DebugName::borrowed("Flow[]"),
         }
     }
 }
@@ -62,17 +59,16 @@ where
     }
 
     fn update(&mut self) {
-        self.initialized = false;
+        self.readonly = None;
 
-        self.name = format!(
+        self.name = DebugName::owned(format!(
             "Flow[{}]",
             self.systems
                 .iter()
-                .map(|s| s.name())
+                .map(|s| s.name().to_string())
                 .collect::<Vec<_>>()
                 .join(",")
-        )
-        .into();
+        ));
     }
 
     /// Add a boxed [`System`] to the [`Flow`]
@@ -96,8 +92,7 @@ where
     ///
     /// Returns `None` if the system has not been initialized yet
     pub fn is_readonly(&self) -> Option<bool> {
-        self.initialized
-            .then(|| !self.components.has_any_write() && !self.archetypes.has_any_write())
+        self.readonly
     }
 }
 
@@ -108,41 +103,32 @@ where
     type In = In<F>;
     type Out = F;
 
-    fn name(&self) -> Cow<'static, str> {
+    fn name(&self) -> DebugName {
         self.name.clone()
     }
 
-    fn component_access(&self) -> &Access<ComponentId> {
-        &self.components
-    }
-
-    fn archetype_component_access(&self) -> &Access<ArchetypeComponentId> {
-        &self.archetypes
-    }
-
-    fn is_send(&self) -> bool {
-        self.systems.iter().all(|s| s.is_send())
-    }
-
-    fn is_exclusive(&self) -> bool {
-        self.systems.iter().any(|s| s.is_exclusive())
-    }
-
-    fn has_deferred(&self) -> bool {
-        self.systems.iter().any(|s| s.has_deferred())
+    fn flags(&self) -> SystemStateFlags {
+        self.systems
+            .iter()
+            .fold(SystemStateFlags::empty(), |flags, s| flags | s.flags())
     }
 
     unsafe fn run_unsafe(
         &mut self,
         input: SystemIn<'_, Self>,
         world: UnsafeWorldCell,
-    ) -> Self::Out {
+    ) -> Result<Self::Out, RunSystemError> {
         // SAFETY: Delegate to each contained system
         unsafe {
             self.systems
                 .iter_mut()
-                .fold(input, |last, system| system.run_unsafe(last, world))
+                .try_fold(input, |last, system| system.run_unsafe(last, world))
         }
+    }
+
+    #[cfg(feature = "hotpatching")]
+    fn refresh_hotpatch(&mut self) {
+        self.systems.iter_mut().for_each(|s| s.refresh_hotpatch());
     }
 
     fn apply_deferred(&mut self, world: &mut World) {
@@ -157,44 +143,26 @@ where
             .for_each(|s| s.queue_deferred(world.reborrow()));
     }
 
-    unsafe fn validate_param_unsafe(
-        &mut self,
-        world: UnsafeWorldCell,
-    ) -> Result<(), SystemParamValidationError> {
-        // SAFETY: Any validation errors are returned by `try_for_each`
-        unsafe {
-            self.systems
-                .iter_mut()
-                .try_for_each(|s| s.validate_param_unsafe(world))
+    fn initialize(&mut self, world: &mut World) -> SystemAccess {
+        let mut access = SystemAccess::None;
+
+        for system in &mut self.systems {
+            access.extend(system.initialize(world));
         }
-    }
 
-    fn validate_param(&mut self, world: &World) -> Result<(), SystemParamValidationError> {
-        self.systems
-            .iter_mut()
-            .try_for_each(|s| s.validate_param(world))
-    }
-
-    fn initialize(&mut self, world: &mut World) {
-        self.systems.iter_mut().for_each(|s| {
-            s.initialize(world);
-            self.components.extend(s.component_access());
+        self.readonly = Some(match &access {
+            SystemAccess::None => true,
+            SystemAccess::Shared(set) => !set.combined_access().has_any_write(),
+            SystemAccess::Exclusive => false,
         });
 
-        self.initialized = true;
+        access
     }
 
-    fn update_archetype_component_access(&mut self, world: UnsafeWorldCell) {
-        self.systems.iter_mut().for_each(|s| {
-            s.update_archetype_component_access(world);
-            self.archetypes.extend(s.archetype_component_access());
-        });
-    }
-
-    fn check_change_tick(&mut self, change_tick: Tick) {
+    fn check_change_tick(&mut self, check: CheckChangeTicks) {
         self.systems
             .iter_mut()
-            .for_each(|s| s.check_change_tick(change_tick));
+            .for_each(|s| s.check_change_tick(check));
     }
 
     fn default_system_sets(&self) -> Vec<InternedSystemSet> {
@@ -340,7 +308,9 @@ mod test {
         assert_eq!(flow_cmds.is_readonly(), Some(true));
         assert_eq!(flow_write.is_readonly(), Some(false));
 
-        let out = flow_read.run(Builder::default(), world);
+        let out = flow_read
+            .run(Builder::default(), world)
+            .expect("Failed to run flow");
 
         assert_eq!(out.entities.len(), 5);
     }
